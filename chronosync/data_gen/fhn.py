@@ -17,6 +17,7 @@ Usage:
 """
 
 import argparse
+import os
 
 import torch
 
@@ -125,6 +126,7 @@ def main():
     data = {k: torch.cat(v).contiguous() for k, v in out.items()}
     for k in ("U", "V"):
         print(f"{k}: shape {tuple(data[k].shape)} mean {data[k].mean():.4f} std {data[k].std():.4f}")
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     torch.save(data, args.out)
 
 
