@@ -32,7 +32,8 @@ python data_gen/fhn.py --n 50    --mode joint --out FHN_dataset_uv_joint_test.pt
 ```
 A 10k conditional file is about 3 GB (float32, 6 keys × 10000 × 101 × 128; a coupled file, 4 keys, about 2 GB). Keep them outside OneDrive.
 
-After generating, put your own U/V mean and std into `mu_o_other` / `sd_o_other` in `train.py` (the script prints them).
+`mu_o_other` / `sd_o_other` in `train.py` are never used: training computes its own statistics and stores them in the
+checkpoint, which inference reads. Only `data_path`, `target_field`, `other_field` and `out_dir` need changing.
 
 ## 3. Paper vs. code differences to know about
 
@@ -45,6 +46,13 @@ After generating, put your own U/V mean and std into `mu_o_other` / `sd_o_other`
   `os.name == "nt"` (unchanged on Linux).
 * Paper training budget: lr 1e-4, batch 32, cosine schedule, 1000 epochs (`erdm_max_epochs`). That is a lot on one GPU;
   start with 100–200 epochs to check the trend.
+
+## 3b. GPU memory (8 GB laptop GPU)
+
+Shipped cfg (c_base 128, blocks (2,2,4,6)): 245 M parameters. Weights + grads + AdamW + EMA in fp32 is about 4.9 GB
+before activations; activations at batch 32, W=16 add roughly 1.4 GB (measured on CPU, bf16). Expect about 7 GB total:
+borderline on 8 GB. Safe option with no change to the paper's effective batch: `batch_size=16, grad_accum_steps=2`.
+The paper's App. G.1 architecture (blocks (4,4,4,2)) is 143 M parameters and would be lighter.
 
 ## 4. Order of work
 
