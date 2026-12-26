@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
+import os
 import pytorch_lightning as pl
 import torch
 from pytorch_lightning.callbacks import LearningRateMonitor, ModelCheckpoint
@@ -634,7 +635,7 @@ def main(config: TrainConfig):
         max_epochs=config.erdm_max_epochs,
         accelerator="auto",
         devices="auto",
-        strategy=DDPStrategy(find_unused_parameters=True),
+        strategy=DDPStrategy(find_unused_parameters=True, process_group_backend=("gloo" if os.name == "nt" else None)),  # NCCL is unavailable on Windows
         callbacks=[
             checkpoint_callback,
             LearningRateMonitor(logging_interval="step"),

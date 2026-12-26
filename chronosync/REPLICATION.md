@@ -40,6 +40,8 @@ After generating, put your own U/V mean and std into `mu_o_other` / `sd_o_other`
   and the U-Net is built with `heads=8`. Use the shipped cfg first (it is what produced the checkpoints, most likely).
 * `ModelCheckpoint` monitors `erdm/train_loss`; the "best" path printed at the end can be empty. Use `erdm/last.ckpt`.
 * Training uses `DDPStrategy` and `bf16-mixed`; on a single consumer GPU without bf16 (pre-Ampere) switch to `16-mixed`.
+* Windows: the training scripts used DDP with NCCL, which Windows lacks. This branch switches them to the gloo backend
+  when `os.name == "nt"` (unchanged on Linux).
 * Paper training budget: lr 1e-4, batch 32, cosine schedule, 1000 epochs (`erdm_max_epochs`). That is a lot on one GPU;
   start with 100–200 epochs to check the trend.
 
