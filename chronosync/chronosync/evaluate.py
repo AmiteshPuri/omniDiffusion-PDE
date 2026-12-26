@@ -1,7 +1,12 @@
 """Evaluate ChronoSync (U|V + V|U composition) on coupled FHN test trajectories.
 
 Paper settings (Table 13): W=16, 32 Heun steps, Lie splitting, kappa=0.25, n_boot_roll=1.
-Metric: relative L2 over all test trajectories and frames, per field (Table 1).
+Context: the first W true frames seed the rolling window (paper App. H.2 / Table 13: "provided initial
+context W"; same as the README example).
+Metric: relative L2 per field. The headline number is one norm over all test trajectories and all frames,
+as in the README example; Table 16 says "over all 300 frames", i.e. context frames included. The paper does
+not say whether it averages per trajectory, so the per-trajectory mean and the rolled-out-frames-only
+error (frames >= W) are printed too.
 
 Run from chronosync/ with PYTHONPATH set to it:
     python chronosync/evaluate.py
@@ -62,9 +67,17 @@ def main():
         print(f"trajectories {e}/{N}  ({time.time() - t0:.0f} s)", flush=True)
 
     up, vp = torch.cat(preds_u), torch.cat(preds_v)
-    rel_u = (torch.linalg.norm(up - U) / torch.linalg.norm(U)).item()
-    rel_v = (torch.linalg.norm(vp - V) / torch.linalg.norm(V)).item()
+    def rel(p, t):
+        return (torch.linalg.norm(p - t) / torch.linalg.norm(t)).item()
+
+    def rel_per_traj(p, t):
+        return (torch.linalg.norm((p - t).flatten(1), dim=1) / torch.linalg.norm(t.flatten(1), dim=1)).mean().item()
+
+    rel_u, rel_v = rel(up, U), rel(vp, V)
     print(f"ChronoSync relative L2  U: {rel_u:.4f}  V: {rel_v:.4f}   (paper Table 1: U 0.009, V 0.005)")
+    print(f"  per-trajectory mean   U: {rel_per_traj(up, U):.4f}  V: {rel_per_traj(vp, V):.4f}")
+    print(f"  rolled-out frames only (t >= {W})  U: {rel(up[:, :, W:], U[:, :, W:]):.4f}  "
+          f"V: {rel(vp[:, :, W:], V[:, :, W:]):.4f}")
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     torch.save({"U_pred": up, "V_pred": vp, "rel_l2_u": rel_u, "rel_l2_v": rel_v, "args": vars(args)}, args.out)
