@@ -30,7 +30,7 @@ python data_gen/fhn.py --n 10000 --mode cond  --out FHN_dataset_uv_cond_train.pt
 python data_gen/fhn.py --n 10000 --mode joint --out FHN_dataset_uv_joint_train.pt   # oracles only
 python data_gen/fhn.py --n 50    --mode joint --out FHN_dataset_uv_joint_test.pt --seed 1
 ```
-A 10k conditional file is about 3 GB (float32, 6 keys × 10000 × 101 × 128; a coupled file, 4 keys, about 2 GB). Keep them outside OneDrive.
+A 10k conditional file is about 3 GB (float32, 6 keys × 10000 × 101 × 128; a coupled file, 4 keys, about 2 GB). Keep them in `chronosync/data/` (git ignores `*.pt`); checkpoints go in `chronosync/checkpoints/` (also ignored).
 
 `mu_o_other` / `sd_o_other` in `train.py` are never used: training computes its own statistics and stores them in the
 checkpoint, which inference reads. Only `data_path`, `target_field`, `other_field` and `out_dir` need changing.
