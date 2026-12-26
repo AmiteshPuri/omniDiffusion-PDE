@@ -121,10 +121,12 @@ class TrainConfig:
 
 
 cfg = TrainConfig(
-    data_path="FHN_dataset_uv_cond_train.pt",
+    data_path="data/FHN_dataset_uv_cond_train.pt",
     target_field="V",
-    out_dir='./checkpoints_ERDM_dataspace_FHN_Rolling16_V_sAttn_simpleJoint',
+    out_dir="checkpoints/V",
     rolling_roll_steps=16,
+    batch_size=16,        # 8 GB GPU: 16 x 2 accumulation keeps the paper's effective batch of 32
+    grad_accum_steps=2,
 
     other_field='U',
     mu_o_other=torch.tensor([[[[-0.0056]]]]),
@@ -760,4 +762,11 @@ def main(cfg: TrainConfig):
     print("=" * 80)
 
 if __name__ == "__main__":
-    main(cfg)
+    import argparse
+    from dataclasses import replace
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--field", choices=["U", "V"], default=cfg.target_field,
+                    help="field to train; the other field is the conditioning one")
+    field = ap.parse_args().field
+    other = "V" if field == "U" else "U"
+    main(replace(cfg, target_field=field, other_field=other, out_dir=f"checkpoints/{field}"))
