@@ -688,6 +688,7 @@ def main(cfg: TrainConfig):
         mode="min",
         save_top_k=1,
         save_last=True,
+        every_n_epochs=25,  # each checkpoint is ~4 GB (weights + EMA + AdamW); saving every epoch wears the disk
     )
 
     trainer = pl.Trainer(
@@ -755,6 +756,7 @@ def main(cfg: TrainConfig):
     )
 
     trainer.fit(erdm_module, datamodule=dm)
+    trainer.save_checkpoint(str(out_dir / "erdm" / "last.ckpt"))  # final weights even if max_epochs % 25 != 0
 
     print(f"\nComplete: {erdm_ckpt.best_model_path}\n")
     print("=" * 80)
