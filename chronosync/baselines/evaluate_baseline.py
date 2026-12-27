@@ -12,7 +12,7 @@ Methods and the paper's sampler settings:
 
 Run from chronosync/ (checkpoints default to where run_train.py and train_ar.py save them):
     python -m baselines.evaluate_baseline --method fno_ar_joint --case fhn
-    python -m baselines.evaluate_baseline --method m2pde_ar --case fhn --n 2      # quick timing check
+    python -m baselines.evaluate_baseline --method m2pde_ar --case fhn --n 2      # quick timing check, saved under results/ablation/
 """
 
 import argparse
@@ -54,7 +54,9 @@ def main():
     c = CASES[args.case]
     W = c["W"]
     test = args.test or c["test"]
-    out = args.out or f"results/{args.method}_{args.case}.pt"
+    # a quick check on a few trajectories (--n) goes to results/ablation/, so it never stands in for the full result
+    out = args.out or (f"results/ablation/{args.method}_{args.case}_n{args.n}.pt" if args.n is not None
+                       else f"results/{args.method}_{args.case}.pt")
     m = args.method
     n_steps = args.n_steps or (32 if m == "erdm_joint" else 1000)
     sub = {"erdm_joint": "erdm", "m2pde": "ddpm", "m2pde_ar": "ddpm"}
