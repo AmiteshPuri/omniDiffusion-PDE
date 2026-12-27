@@ -115,7 +115,7 @@ class TorchRDDatasetSingleField(Dataset):
 
     def __init__(self, torch_path: str, target_field: str):
         super().__init__()
-        data: Dict[str, Any] = torch.load(torch_path, map_location="cpu")
+        data: Dict[str, Any] = torch.load(torch_path, map_location="cpu", mmap=True)  # big files stay on disk
 
         if target_field not in ("U", "V"):
             raise ValueError(f"target_field must be 'U' or 'V', got {target_field}")

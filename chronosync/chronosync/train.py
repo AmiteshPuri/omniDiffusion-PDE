@@ -157,7 +157,7 @@ cfg = TrainConfig(
 class TorchRDDatasetSingleField(Dataset):
     def __init__(self, torch_path: str, target_field: str):
         super().__init__()
-        data: Dict[str, Any] = torch.load(torch_path, map_location="cpu")
+        data: Dict[str, Any] = torch.load(torch_path, map_location="cpu", mmap=True)  # big files stay on disk
 
         if target_field not in ("U", "V"):
             raise ValueError(f"target_field must be 'U' or 'V', got {target_field}")
@@ -769,6 +769,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--field", choices=["U", "V"], default=cfg.target_field,
                     help="field to train; the other field is the conditioning one")
-    field = ap.parse_args().field
+    ap.add_argument("--case", choices=["fhn", "burgers"], default="fhn")
+    args = ap.parse_args()
+    field = args.field
     other = "V" if field == "U" else "U"
-    main(replace(cfg, target_field=field, other_field=other, out_dir=f"checkpoints/{field}"))
+    run = replace(cfg, target_field=field, other_field=other, out_dir=f"checkpoints/{field}")
+    if args.case == "burgers":  # paper: W = 50 on 256 X x 512 T; batch 2 x 16 keeps the effective 32 on 8 GB
+        run = replace(run, data_path="data/burger_dataset_uv_cond_train.pt", rolling_roll_steps=50,
+                      batch_size=2, grad_accum_steps=16, out_dir=f"checkpoints/burgers/{field}")
+    main(run)

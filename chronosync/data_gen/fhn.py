@@ -6,9 +6,10 @@ Follows Appendix E.1 / Table 3 of the ChronoSync paper:
 x in [-1, 1] (periodic, 128 points), t in [0, 2] (101 frames), RK4 with
 CFL-subdivided output intervals, second-order central-difference Laplacian.
 
-NOT specified in the paper (our assumptions, change them if you learn the
-authors' values): the GRF kernel, length scales and amplitudes, and the
-linear-in-time interpolation of the prescribed field between output frames.
+NOT specified in the paper (our assumptions): the GRF kernel, length scales and amplitudes,
+and the linear-in-time interpolation of the prescribed field between output frames.
+They were tuned so the conditional training data match the field std the paper's code lists
+(U 0.8455, V 0.4833) and the conditional-trajectory errors in Table 1 (U 0.745, V 0.922).
 
 Usage:
     python data_gen/fhn.py --n 10000 --mode cond  --out FHN_dataset_uv_cond_train.pt
@@ -28,8 +29,8 @@ DX = 2.0 / NX
 DT_OUT = T_END / (NT - 1)
 
 # Assumed GRF settings (not given in the paper).
-LX_INIT, LX_PRES, LT_PRES = 0.2, 0.2, 0.4
-AMP_U, AMP_V = 1.0, 0.5
+LX_INIT, LX_PRES, LT_PRES = 0.4, 0.4, 0.2
+AMP_U, AMP_V = 0.6, 0.5
 
 
 def grf_1d(n, length, amp, gen):
