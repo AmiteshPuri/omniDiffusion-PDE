@@ -9,13 +9,15 @@ import sys, glob, torch
 sys.path.insert(0, ".")
 from dataclasses import replace
 import chronosync.train as tr
+from run_train import apply_patches
+apply_patches(tr)  # Windows single-device etc.; the authors' train.py stays unchanged
 from chronosync.inference import load_erdm_dataspace, erdm_joint_rolling_sample_coupled
 base = dict(data_path="smoke/FHN_cond.pt", erdm_max_epochs=2, batch_size=8, c_base=16,
             blocks_per_stage=(1,1,1,1), rolling_roll_steps=16)
 for tgt, oth in (("U","V"),("V","U")):
-    tr.main(replace(tr.cfg, target_field=tgt, other_field=oth, out_dir=f"smoke/ck_{tgt}", **base))
-bu = load_erdm_dataspace(glob.glob("smoke/ck_U/erdm/last.ckpt")[0], "cpu")
-bv = load_erdm_dataspace(glob.glob("smoke/ck_V/erdm/last.ckpt")[0], "cpu")
+    tr.main(replace(tr.cfg, target_field=tgt, other_field=oth, out_dir=f"checkpoints_smoke/{tgt}", **base))
+bu = load_erdm_dataspace(glob.glob("checkpoints_smoke/U/erdm/last.ckpt")[0], "cpu")
+bv = load_erdm_dataspace(glob.glob("checkpoints_smoke/V/erdm/last.ckpt")[0], "cpu")
 d = torch.load("smoke/FHN_joint_test.pt"); B, W = 2, 16
 U, V = d["U"][:B,None], d["V"][:B,None]
 iu, iv = d["initU"][:B,None], d["initV"][:B,None]

@@ -7,4 +7,3 @@ __pycache__/
 checkpoints*/
 lightning_logs/
 results/
-smoke/

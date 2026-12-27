@@ -23,7 +23,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-import os
 import torch
 import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader, random_split
@@ -115,7 +114,7 @@ class TorchRDDatasetSingleField(Dataset):
 
     def __init__(self, torch_path: str, target_field: str):
         super().__init__()
-        data: Dict[str, Any] = torch.load(torch_path, map_location="cpu", mmap=True)  # big files stay on disk
+        data: Dict[str, Any] = torch.load(torch_path, map_location="cpu")
 
         if target_field not in ("U", "V"):
             raise ValueError(f"target_field must be 'U' or 'V', got {target_field}")
@@ -721,7 +720,7 @@ def main(cfg: TrainConfig):
         max_epochs=cfg.ddpm_max_epochs,
         accelerator="auto",
         devices="auto",
-        strategy=("auto" if os.name == "nt" else DDPStrategy(find_unused_parameters=True)),  # Windows: no NCCL, and gloo fails on many hosts; run single-device
+        strategy=DDPStrategy(find_unused_parameters=True),
         callbacks=[ddpm_ckpt, LearningRateMonitor(logging_interval="step")],
         log_every_n_steps=10,
         gradient_clip_val=1.0,

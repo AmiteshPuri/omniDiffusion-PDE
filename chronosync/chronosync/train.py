@@ -121,12 +121,10 @@ class TrainConfig:
 
 
 cfg = TrainConfig(
-    data_path="data/FHN_dataset_uv_cond_train.pt",
+    data_path="FHN_dataset_uv_cond_train.pt",
     target_field="V",
-    out_dir="checkpoints/V",
+    out_dir='./checkpoints_ERDM_dataspace_FHN_Rolling16_V_sAttn_simpleJoint',
     rolling_roll_steps=16,
-    batch_size=16,        # 8 GB GPU: 16 x 2 accumulation keeps the paper's effective batch of 32
-    grad_accum_steps=2,
 
     other_field='U',
     mu_o_other=torch.tensor([[[[-0.0056]]]]),
@@ -157,7 +155,7 @@ cfg = TrainConfig(
 class TorchRDDatasetSingleField(Dataset):
     def __init__(self, torch_path: str, target_field: str):
         super().__init__()
-        data: Dict[str, Any] = torch.load(torch_path, map_location="cpu", mmap=True)  # big files stay on disk
+        data: Dict[str, Any] = torch.load(torch_path, map_location="cpu")
 
         if target_field not in ("U", "V"):
             raise ValueError(f"target_field must be 'U' or 'V', got {target_field}")
@@ -688,7 +686,6 @@ def main(cfg: TrainConfig):
         mode="min",
         save_top_k=1,
         save_last=True,
-        every_n_epochs=25,  # each checkpoint is ~4 GB (weights + EMA + AdamW); saving every epoch wears the disk
     )
 
     trainer = pl.Trainer(
@@ -696,7 +693,7 @@ def main(cfg: TrainConfig):
         max_epochs=cfg.erdm_max_epochs,
         accelerator="auto",
         devices="auto",
-        strategy=("auto" if os.name == "nt" else DDPStrategy(find_unused_parameters=True)),  # Windows: no NCCL, and gloo fails on many hosts; run single-device
+        strategy=DDPStrategy(find_unused_parameters=True),
         callbacks=[erdm_ckpt, LearningRateMonitor(logging_interval="step")],
         log_every_n_steps=10,
         gradient_clip_val=1.0,
@@ -756,7 +753,6 @@ def main(cfg: TrainConfig):
     )
 
     trainer.fit(erdm_module, datamodule=dm)
-    trainer.save_checkpoint(str(out_dir / "erdm" / "last.ckpt"))  # final weights even if max_epochs % 25 != 0
 
     print(f"\nComplete: {erdm_ckpt.best_model_path}\n")
     print("=" * 80)
@@ -764,17 +760,4 @@ def main(cfg: TrainConfig):
     print("=" * 80)
 
 if __name__ == "__main__":
-    import argparse
-    from dataclasses import replace
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--field", choices=["U", "V"], default=cfg.target_field,
-                    help="field to train; the other field is the conditioning one")
-    ap.add_argument("--case", choices=["fhn", "burgers"], default="fhn")
-    args = ap.parse_args()
-    field = args.field
-    other = "V" if field == "U" else "U"
-    run = replace(cfg, target_field=field, other_field=other, out_dir=f"checkpoints/{field}")
-    if args.case == "burgers":  # paper: W = 50 on 256 X x 512 T; batch 2 x 16 keeps the effective 32 on 8 GB
-        run = replace(run, data_path="data/burger_dataset_uv_cond_train.pt", rolling_roll_steps=50,
-                      batch_size=2, grad_accum_steps=16, out_dir=f"checkpoints/burgers/{field}")
-    main(run)
+    main(cfg)

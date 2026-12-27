@@ -1,6 +1,6 @@
-"""Evaluate ChronoSync (U|V + V|U composition) on coupled FHN test trajectories.
+"""Evaluate ChronoSync (U|V + V|U composition) on coupled FHN or Burgers test trajectories.
 
-Paper settings (Table 13): W=16, 32 Heun steps, Lie splitting, kappa=0.25, n_boot_roll=1.
+Paper settings (Table 13): W=16 (FHN) / 50 (Burgers), 32 Heun steps, Lie splitting, kappa=0.25, n_boot_roll=1.
 Context: the first W true frames seed the rolling window (paper App. H.2 / Table 13: "provided initial
 context W"; same as the README example).
 Metric: relative L2 per field. The headline number is one norm over all test trajectories and all frames,
@@ -8,9 +8,11 @@ as in the README example; Table 16 says "over all 300 frames", i.e. context fram
 not say whether it averages per trajectory, so the per-trajectory mean and the rolled-out-frames-only
 error (frames >= W) are printed too.
 
-Run from chronosync/ with PYTHONPATH set to it:
-    python chronosync/evaluate.py
-    python chronosync/evaluate.py --n 4 --n_steps 8      # quick check
+Run from chronosync/ with PYTHONPATH set to it. Checkpoints default to where run_train.py writes them:
+    python -m chronosync.evaluate --case fhn
+    python -m chronosync.evaluate --case fhn --n 2 --n_steps 8      # quick check
+    python -m chronosync.evaluate --case burgers --n 2              # time it before the full run
+    python -m chronosync.evaluate --case fhn --kappa 0.675          # Fig. 17 point, saved under results/ablation/
 """
 
 import argparse
@@ -24,19 +26,35 @@ from chronosync.inference import erdm_joint_rolling_sample_coupled, load_erdm_da
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ckpt_u", default="checkpoints/U/erdm/last.ckpt")
-    ap.add_argument("--ckpt_v", default="checkpoints/V/erdm/last.ckpt")
-    ap.add_argument("--test", default="data/FHN_dataset_uv_joint_test.pt")
-    ap.add_argument("--out", default="results/chronosync_fhn.pt")
+    ap.add_argument("--case", choices=["fhn", "burgers"], default="fhn")
+    ap.add_argument("--ckpt_u", default=None, help="default checkpoints/chronosync/<case>/U/erdm/last.ckpt")
+    ap.add_argument("--ckpt_v", default=None, help="default checkpoints/chronosync/<case>/V/erdm/last.ckpt")
+    ap.add_argument("--test", default=None, help="default data/<case test file>")
+    ap.add_argument("--out", default=None, help="default results/chronosync_<case>.pt")
     ap.add_argument("--n", type=int, default=None, help="number of test trajectories (default: all)")
     ap.add_argument("--batch", type=int, default=5)
-    ap.add_argument("--W", type=int, default=16)
+    ap.add_argument("--W", type=int, default=None, help="default 16 (FHN) / 50 (Burgers)")
     ap.add_argument("--n_steps", type=int, default=32)
     ap.add_argument("--kappa", type=float, default=0.25)
     ap.add_argument("--n_boot_roll", type=int, default=1)
     ap.add_argument("--splitting", default="lie", choices=["lie", "jacobi", "strang"])
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
+    test_file = {"fhn": "data/FHN_dataset_uv_joint_test.pt", "burgers": "data/burger_dataset_uv_joint_test.pt"}
+    W_paper = 16 if args.case == "fhn" else 50
+    args.W = args.W or W_paper
+    # A non-default W uses the models run_train.py --W trained (Fig. 18); other changes reuse the paper models.
+    tag = args.case if args.W == W_paper else f"{args.case}_W{args.W}"
+    args.ckpt_u = args.ckpt_u or f"checkpoints/chronosync/{tag}/U/erdm/last.ckpt"
+    args.ckpt_v = args.ckpt_v or f"checkpoints/chronosync/{tag}/V/erdm/last.ckpt"
+    args.test = args.test or test_file[args.case]
+    # Ablation runs (Figs. 17-19) go to results/ablation/<case>_<setting>.pt; the paper setting to chronosync_<case>.pt.
+    changed = [f"kappa{args.kappa:g}"] * (args.kappa != 0.25) + [f"W{args.W}"] * (args.W != W_paper) \
+        + [f"nboot{args.n_boot_roll}"] * (args.n_boot_roll != 1) + [f"steps{args.n_steps}"] * (args.n_steps != 32) \
+        + [f"n{args.n}"] * (args.n is not None)  # quick checks on a few trajectories never overwrite the full result
+    default_out = (f"results/ablation/{args.case}_{'_'.join(changed)}.pt" if changed
+                   else f"results/chronosync_{args.case}.pt")
+    args.out = args.out or default_out
 
     torch.manual_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -74,7 +92,8 @@ def main():
         return (torch.linalg.norm((p - t).flatten(1), dim=1) / torch.linalg.norm(t.flatten(1), dim=1)).mean().item()
 
     rel_u, rel_v = rel(up, U), rel(vp, V)
-    print(f"ChronoSync relative L2  U: {rel_u:.4f}  V: {rel_v:.4f}   (paper Table 1: U 0.009, V 0.005)")
+    paper = "U 0.009, V 0.005" if args.case == "fhn" else "c (V) 0.025"
+    print(f"ChronoSync ({args.case}) relative L2  U: {rel_u:.4f}  V: {rel_v:.4f}   (paper Table 1: {paper})")
     print(f"  per-trajectory mean   U: {rel_per_traj(up, U):.4f}  V: {rel_per_traj(vp, V):.4f}")
     print(f"  rolled-out frames only (t >= {W})  U: {rel(up[:, :, W:], U[:, :, W:]):.4f}  "
           f"V: {rel(vp[:, :, W:], V[:, :, W:]):.4f}")

@@ -550,7 +550,7 @@ def main(cfg: TrainConfig):
         max_epochs=cfg.max_epochs,
         accelerator="auto",
         devices="auto",
-        strategy=("auto" if os.name == "nt" else DDPStrategy(find_unused_parameters=False)),  # Windows: no NCCL, and gloo fails on many hosts; run single-device
+        strategy=DDPStrategy(find_unused_parameters=False),
         callbacks=[ckpt_callback, LearningRateMonitor(logging_interval="step")],
         log_every_n_steps=10,
         gradient_clip_val=1.0,
