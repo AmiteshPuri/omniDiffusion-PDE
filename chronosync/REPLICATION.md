@@ -23,6 +23,7 @@ inference the "prescribed V" is replaced by V\|U's current estimate, and vice ve
 |---|---|
 | `data_gen/fhn.py`, `data_gen/burgers.py` | Dataset generators (paper App. E.1 / E.2) in the exact format the loaders read |
 | `data_gen/conditional_reference.py` | "Conditional trajectories" row of Table 1 (a PDE solve, no model) |
+| `data_gen/check_data.py` | Reads the six data files and checks keys, shapes, N, and that the stored trajectories satisfy the paper's equations (with controls) |
 | `data_gen/smoke_test.py` | Tiny 2-epoch train → load → coupled rollout check of the pipeline |
 | `run_train.py` | Runs the authors' training scripts unchanged with this PC's paths and batch split (see below) |
 | `baselines/fno_ar_joint/train_ar.py` | FNO-AR-Joint training; the released `train.py` cannot produce what the released inference loads |
@@ -107,8 +108,9 @@ trajectories, so FHN 4 × 8 and Burgers 1 × 32. The Burgers and M2PDE settings 
 Every command runs from the `chronosync` folder; no `PYTHONPATH` is needed. Quick checks (`--n 2`) write to
 `results/ablation/` and never overwrite a full result.
 
-**0. Pipeline check (minutes).**
+**0. Data and pipeline check (minutes).** The first line only reads the data files.
 ```
+python data_gen/check_data.py
 python data_gen/fhn.py --n 64 --mode cond --out smoke/FHN_cond.pt
 python data_gen/fhn.py --n 8 --mode joint --out smoke/FHN_joint_test.pt --seed 1
 python data_gen/smoke_test.py
