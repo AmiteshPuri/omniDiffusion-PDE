@@ -88,6 +88,13 @@ The ChronoSync model is 245 M parameters: weights + grads + AdamW + EMA is about
 batches are split. FHN: 16 × 2 accumulation (measured fine). Burgers (W=50 on 256 points): 2 × 16; M2PDE takes whole
 trajectories, so FHN 4 × 8 and Burgers 1 × 32. The Burgers and M2PDE settings are estimates: watch the first epoch.
 
+ERDM-Joint's network (the authors' script) is 143 M parameters but runs at full spatial resolution (patch size 1;
+ChronoSync patches x by 4), so at 16 × 2 it needed about 9 GB on FHN (measured: 7.6 GB on the card plus 1.3 GB that
+Windows lent from system RAM) and took 4 minutes per epoch. Train it with `--micro_batch 8` (8 × 4, still a batch of
+32; the network uses GroupNorm, so the split does not change what it learns). Windows does not fail when memory runs
+out, it only slows down, so `run_train.py` now prints a memory check after two optimizer steps. When it says TOO FULL,
+stop and start again with half the `--micro_batch`.
+
 ## 6. Paper result → what produces it
 
 | Paper item | Produced by |
@@ -122,7 +129,7 @@ epoch):
 python run_train.py chronosync --case fhn --field U
 python run_train.py chronosync --case fhn --field V
 python -m baselines.fno_ar_joint.train_ar --case fhn
-python run_train.py erdm_joint --case fhn
+python run_train.py erdm_joint --case fhn --micro_batch 8
 python run_train.py m2pde_ar --case fhn --field U
 python run_train.py m2pde_ar --case fhn --field V
 python run_train.py m2pde --case fhn --field U

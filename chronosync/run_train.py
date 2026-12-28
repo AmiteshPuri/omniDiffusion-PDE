@@ -9,10 +9,13 @@ library calls for this process only, then calls the script's own main(cfg):
   about 4 GB, and saving one every epoch wears the disk.
 * After fit, the final weights are also written to <checkpoint dir>/last.ckpt.
 * torch.load opens .pt data files with mmap=True, so files larger than RAM load from disk.
+* After two optimizer steps it prints how much of the GPU's own memory the run takes. Past about 90%,
+  Windows lends system RAM instead of failing, and every step then runs several times slower.
 
 Usage, from chronosync/ (pinns env):
     python run_train.py chronosync --case fhn --field U
     python run_train.py erdm_joint --case fhn
+    python run_train.py erdm_joint --case fhn --micro_batch 8     # same batch of 32, as 4 steps of 8
     python run_train.py m2pde      --case fhn --field U
     python run_train.py m2pde_ar   --case fhn --field U
     python run_train.py chronosync --case fhn --field U --W 8     # Fig. 18 window ablation
@@ -34,6 +37,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 COND = {"fhn": "data/FHN_dataset_uv_cond_train.pt", "burgers": "data/burger_dataset_uv_cond_train.pt"}
 JOINT = {"fhn": "data/FHN_dataset_uv_joint_train.pt", "burgers": "data/burger_dataset_uv_joint_train_10000.pt"}
 W = {"fhn": 16, "burgers": 50}
+
+
+class GpuMemoryCheck(pl.Callback):
+    """Says once whether the run fits in the GPU's own memory (after two steps, so AdamW's state exists)."""
+    done = False
+
+    def on_train_batch_end(self, trainer, *args):
+        if self.done or trainer.global_step < 2 or not torch.cuda.is_available():
+            return
+        self.done = True
+        used = torch.cuda.max_memory_reserved() / 2**30
+        total = torch.cuda.get_device_properties(0).total_memory / 2**30
+        note = "fits" if used < 0.9 * total else (
+            "TOO FULL: Windows moves the rest to system RAM and training runs several times slower."
+            " Stop it and start again with a smaller --micro_batch")
+        print(f"\n[run_train] GPU memory {used:.1f} of {total:.1f} GB: {note}\n", flush=True)
 
 
 def apply_patches(module=None):
@@ -63,6 +82,11 @@ def apply_patches(module=None):
         class Trainer(pl.Trainer):
             _last_patched = True
 
+            def __init__(self, *a, **k):
+                cbs = k.get("callbacks") or []
+                k["callbacks"] = [*(cbs if isinstance(cbs, (list, tuple)) else [cbs]), GpuMemoryCheck()]
+                super().__init__(*a, **k)
+
             def fit(self, *a, **k):
                 out = super().fit(*a, **k)
                 cb = self.checkpoint_callback
@@ -80,6 +104,9 @@ def main():
     ap.add_argument("--epochs", type=int, default=None, help="default: the script's own")
     ap.add_argument("--W", type=int, default=None,
                     help="window length; default 16 (FHN) / 50 (Burgers). Another value is the Fig. 18 ablation")
+    ap.add_argument("--micro_batch", type=int, choices=[1, 2, 4, 8, 16, 32], default=None,
+                    help="samples per GPU step; gradient accumulation keeps the batch at 32. "
+                         "Use a smaller one when the memory check says TOO FULL")
     a = ap.parse_args()
     if a.method != "erdm_joint" and a.field is None:
         ap.error("--field U or V is required for " + a.method)
@@ -115,6 +142,8 @@ def main():
         ep = "max_epochs"
     if a.epochs:
         run = replace(run, **{ep: a.epochs})
+    if a.micro_batch:
+        run = replace(run, batch_size=a.micro_batch, grad_accum_steps=32 // a.micro_batch)
 
     apply_patches(mod)
     print(f"[run_train] {a.method} {a.case} field={a.field} data={run.data_path} out={run.out_dir} "
