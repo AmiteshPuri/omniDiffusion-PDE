@@ -13,6 +13,7 @@ Run from chronosync/ with PYTHONPATH set to it. Checkpoints default to where run
     python -m chronosync.evaluate --case fhn --n 2 --n_steps 8      # quick check
     python -m chronosync.evaluate --case burgers --n 2              # time it before the full run
     python -m chronosync.evaluate --case fhn --kappa 0.675          # Fig. 17 point, saved under results/ablation/
+A stopped evaluation continues after its last finished batch when the same command runs again (<output>.partial).
 """
 
 import argparse
@@ -22,6 +23,7 @@ import time
 import torch
 
 from chronosync.inference import erdm_joint_rolling_sample_coupled, load_erdm_dataspace
+from resume import PartialResults
 
 
 def main():
@@ -67,9 +69,10 @@ def main():
     iu, iv = d["initU"][:N, None].float(), d["initV"][:N, None].float()
     T, n_cln, W = U.shape[2], 1, args.W
 
-    preds_u, preds_v = [], []
+    part = PartialResults(args.out, args, [args.test, args.ckpt_u, args.ckpt_v])
+    start, preds_u, preds_v = part.load()
     t0 = time.time()
-    for s in range(0, N, args.batch):
+    for s in range(start, N, args.batch):
         e = min(s + args.batch, N)
         up, vp = erdm_joint_rolling_sample_coupled(
             bu, bv,
@@ -82,6 +85,7 @@ def main():
         )
         preds_u.append(up.cpu())
         preds_v.append(vp.cpu())
+        part.save(e, preds_u, preds_v)
         print(f"trajectories {e}/{N}  ({time.time() - t0:.0f} s)", flush=True)
 
     up, vp = torch.cat(preds_u), torch.cat(preds_v)
@@ -100,6 +104,7 @@ def main():
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     torch.save({"U_pred": up, "V_pred": vp, "rel_l2_u": rel_u, "rel_l2_v": rel_v, "args": vars(args)}, args.out)
+    part.clear()
     print(f"saved {args.out}")
 
 

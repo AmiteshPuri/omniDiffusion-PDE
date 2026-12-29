@@ -10,6 +10,8 @@ weight decay 1e-4, cosine schedule, effective batch 32, bf16-mixed, EMA 0.999.
 Run from chronosync/:
     python -m baselines.fno_ar_joint.train_ar --case fhn
     python -m baselines.fno_ar_joint.train_ar --case burgers
+A stopped run continues from its newest checkpoint when the same command runs again (resume.py); Ctrl+C once
+saves at the end of the epoch and stops. --fresh starts again from epoch 0 (the old folder is renamed).
 """
 
 import argparse
@@ -24,6 +26,7 @@ from pytorch_lightning.callbacks import LearningRateMonitor, ModelCheckpoint
 from torch.utils.data import DataLoader, Dataset, random_split
 
 from baselines.fno_ar_joint.inference_FNOARJoint import FNOARJoint
+from resume import ResumeCheckpoint, move_aside, newest_checkpoint
 
 CASES = {
     "fhn": dict(data="data/FHN_dataset_uv_joint_train.pt", W=16, out="checkpoints/fno_ar_joint/fhn"),
@@ -123,10 +126,21 @@ def main():
     ap.add_argument("--epochs", type=int, default=1000)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--accum", type=int, default=1, help="batch x accum = 32 in the paper")
-    ap.add_argument("--resume", default=None)
+    ap.add_argument("--resume", default=None, help="checkpoint to continue from; default: the newest in the output folder")
+    ap.add_argument("--fresh", action="store_true", help="start again from epoch 0; the old folder is renamed, not deleted")
     args = ap.parse_args()
     c = CASES[args.case]
     data = args.data or c["data"]
+    out = Path(c["out"])
+    if args.fresh:
+        move_aside(out)
+    ckpt, info = (args.resume, {}) if args.resume else newest_checkpoint(out)
+    if info.get("epoch", -1) >= args.epochs:
+        print(f"already finished: {ckpt} is at epoch {info['epoch']} of {args.epochs}. "
+              "Nothing to do; add --fresh to train it again from epoch 0.")
+        return
+    print(f"continuing from {ckpt}" + (f" (epoch {info['epoch']}, step {info['step']})" if info else "")
+          if ckpt else f"no checkpoint in {out} yet: starting at epoch 0")
     pl.seed_everything(123)
 
     mu, sd = field_stats(data)
@@ -139,18 +153,18 @@ def main():
 
     module = FNOARModule(c["W"], mu, sd)
     print(f"FNOARJoint params: {sum(p.numel() for p in module.model.parameters()):,}")
-    out = Path(c["out"])
     trainer = pl.Trainer(
         accelerator="gpu" if torch.cuda.is_available() else "cpu", devices=1,
         precision="bf16-mixed" if torch.cuda.is_available() else "32-true",
         max_epochs=args.epochs, accumulate_grad_batches=args.accum, gradient_clip_val=1.0,
         default_root_dir=str(out), log_every_n_steps=10,
         callbacks=[ModelCheckpoint(dirpath=str(out), filename="fno-{epoch:04d}", every_n_epochs=50, save_top_k=-1),
-                   LearningRateMonitor("epoch")],
+                   LearningRateMonitor("epoch"), ResumeCheckpoint(ckpt)],
     )
-    trainer.fit(module, dl_tr, dl_va, ckpt_path=args.resume)
+    trainer.fit(module, dl_tr, dl_va, ckpt_path=ckpt, weights_only=False)
     os.makedirs(out, exist_ok=True)
     trainer.save_checkpoint(str(out / "last.ckpt"))
+    ResumeCheckpoint.cleanup(out)
     print(f"saved {out / 'last.ckpt'}")
 
 

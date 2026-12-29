@@ -26,6 +26,7 @@ inference the "prescribed V" is replaced by V\|U's current estimate, and vice ve
 | `data_gen/check_data.py` | Reads the six data files and checks keys, shapes, N, and that the stored trajectories satisfy the paper's equations (with controls) |
 | `data_gen/smoke_test.py` | Tiny 2-epoch train → load → coupled rollout check of the pipeline |
 | `run_train.py` | Runs the authors' training scripts unchanged with this PC's paths and batch split (see below) |
+| `resume.py` | Lets a stopped training run or evaluation continue where it stopped (used by `run_train.py`, `train_ar.py` and the two evaluate scripts; see section 7) |
 | `baselines/fno_ar_joint/train_ar.py` | FNO-AR-Joint training; the released `train.py` cannot produce what the released inference loads |
 | `chronosync/evaluate.py` | ChronoSync on the coupled test set, paper sampler settings |
 | `baselines/evaluate_baseline.py` | ERDM-Joint, FNO-AR-Joint, M2PDE, M2PDE-AR on the same test set, same metric |
@@ -36,7 +37,8 @@ inference the "prescribed V" is replaced by V\|U's current estimate, and vice ve
 `run_train.py` imports a training script, copies its `cfg` with `dataclasses.replace` (data path, window W, output
 folder, batch × accumulation = 32, the paper's effective batch), and patches a few library calls in that one process:
 DDP → single device on Windows (no NCCL there, and gloo fails on many hosts); checkpoints every 25 epochs (an ERDM
-checkpoint is about 4 GB); a final `last.ckpt` after training; `.pt` data opened with `mmap=True`.
+checkpoint is about 4 GB); a final `last.ckpt` after training; `.pt` data opened with `mmap=True`. It also
+starts the run from its newest checkpoint, so a stopped run continues (section 7).
 Checkpoints go to `checkpoints/<method>/<case>[/<field>]`, results to `results/`, figures to `results/figures/<case>/`.
 
 ## 3. Data: equations checked against the paper
@@ -114,6 +116,30 @@ stop and start again with half the `--micro_batch`.
 
 Every command runs from the `chronosync` folder; no `PYTHONPATH` is needed. Quick checks (`--n 2`) write to
 `results/ablation/` and never overwrite a full result.
+
+**Stopping and continuing.** Every training command below, and both evaluate scripts, continue where they stopped
+when you run the same command again (`resume.py`).
+- To stop training, press Ctrl+C once. The current epoch finishes, the run saves `resume-epochNNNN.ckpt` next to
+  `last.ckpt`, prints `saved ... Run the same command again to continue`, and exits. A second Ctrl+C stops at once,
+  without that save.
+- If the PC shuts down or the terminal closes, nothing more is needed: training also saves `resume-epochNNNN.ckpt`
+  every 15 minutes (at the end of an epoch, replacing the previous one), so at most about 15 minutes of work are
+  lost. The file is as big as `last.ckpt` (about 4 GB for ChronoSync); if OneDrive syncs this folder, pause it while
+  training. It is deleted when the run finishes.
+- The run starts from the checkpoint with the most training steps in its folder (`checkpoints/<method>/<case>[/<field>]`),
+  whatever the file is called, and prints which one. A run stopped at an epoch end continues exactly as if it had
+  never stopped: same weights, EMA, optimizer state and random numbers (checked on small models). A run started
+  before this change continues from the last checkpoint the authors' script wrote (for the ERDM-Joint FHN run,
+  epoch 399).
+- Keep the same command. If you leave out `--micro_batch`, the run uses the split it was started with (checkpoints
+  written from now on record it). A different `--epochs` changes the learning-rate schedule from that point, and
+  the run says so.
+- A finished run prints `already finished` and does nothing. To train it again from epoch 0, add `--fresh`: the old
+  folder is renamed `<folder>_old_<date-time>`, nothing is deleted.
+- An evaluation keeps its finished trajectories in `<result file>.partial` (after a batch of 5, at most once a
+  minute) and continues after the last saved batch. The partial file is used only if the settings, the model files
+  and the test file are unchanged, and it is removed once the result is saved.
+- Data generation, tables and figures take minutes; they simply run again.
 
 **0. Data and pipeline check (minutes).** The first line only reads the data files.
 ```

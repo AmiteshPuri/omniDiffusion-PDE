@@ -13,6 +13,7 @@ Methods and the paper's sampler settings:
 Run from chronosync/ (checkpoints default to where run_train.py and train_ar.py save them):
     python -m baselines.evaluate_baseline --method fno_ar_joint --case fhn
     python -m baselines.evaluate_baseline --method m2pde_ar --case fhn --n 2      # quick timing check, saved under results/ablation/
+A stopped evaluation continues after its last finished batch when the same command runs again (<output>.partial).
 """
 
 import argparse
@@ -20,6 +21,8 @@ import os
 import time
 
 import torch
+
+from resume import PartialResults
 
 CASES = {"fhn": dict(test="data/FHN_dataset_uv_joint_test.pt", W=16),
          "burgers": dict(test="data/burger_dataset_uv_joint_test.pt", W=50)}
@@ -88,9 +91,10 @@ def main():
     iu, iv = d["initU"][:N, None].float(), d["initV"][:N, None].float()
     T = U.shape[2]
 
-    preds_u, preds_v = [], []
+    part = PartialResults(out, args, [test] + [f for f in (args.ckpt, args.ckpt_u, args.ckpt_v) if f])
+    start, preds_u, preds_v = part.load()
     t0 = time.time()
-    for s in range(0, N, args.batch):
+    for s in range(start, N, args.batch):
         e = min(s + args.batch, N)
         u, v = U[s:e], V[s:e]
         with torch.no_grad():
@@ -111,6 +115,7 @@ def main():
                     L_total=T, num_steps=n_steps, K_outer=args.K_outer, verbose=False)
         preds_u.append(up.float().cpu())
         preds_v.append(vp.float().cpu())
+        part.save(e, preds_u, preds_v)
         print(f"trajectories {e}/{N}  ({time.time() - t0:.0f} s)", flush=True)
 
     up, vp = torch.cat(preds_u), torch.cat(preds_v)
@@ -121,6 +126,7 @@ def main():
           f"V: {rel(vp[:, :, W:], V[:, :, W:]):.4f}")
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     torch.save({"U_pred": up, "V_pred": vp, "rel_l2_u": rel_u, "rel_l2_v": rel_v, "args": vars(args)}, out)
+    part.clear()
     print(f"saved {out}")
 
 
